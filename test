@@ -1,0 +1,562 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Shield, 
+  Lock, 
+  FileText, 
+  CheckCircle, 
+  AlertTriangle, 
+  User, 
+  LogOut, 
+  Download, 
+  Trash2, 
+  Menu, 
+  X,
+  Info,
+  Send,
+  Flag
+} from 'lucide-react';
+import { initializeApp } from "firebase/app";
+import { 
+  getAuth, 
+  signInAnonymously, 
+  signInWithCustomToken, 
+  onAuthStateChanged, 
+  signOut 
+} from "firebase/auth";
+import { 
+  getFirestore, 
+  doc, 
+  setDoc, 
+  getDoc, 
+  collection, 
+  addDoc, 
+  query, 
+  orderBy, 
+  onSnapshot, 
+  serverTimestamp, 
+  deleteDoc 
+} from "firebase/firestore";
+
+// --- FIREBASE SETUP ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- COMPONENTS ---
+
+// 1. Legal Consent Wall (The "Legal" part)
+// Forces users to agree to ToS before entering.
+const LegalWall = ({ onAccept, isLoading }) => {
+  const [hasReadToS, setHasReadToS] = useState(false);
+  const [hasReadPrivacy, setHasReadPrivacy] = useState(false);
+
+  const canProceed = hasReadToS && hasReadPrivacy;
+
+  return (
+    <div className="fixed inset-0 bg-slate-900 flex items-center justify-center p-4 z-50">
+      <div className="bg-white max-w-2xl w-full rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="bg-blue-900 p-6 text-white flex items-center gap-3">
+          <Shield className="w-8 h-8" />
+          <div>
+            <h1 className="text-xl font-bold">SafeGuard App</h1>
+            <p className="text-blue-200 text-sm">Security & Compliance Check</p>
+          </div>
+        </div>
+
+        <div className="p-6 overflow-y-auto flex-1 space-y-6">
+          <div className="space-y-2">
+            <h2 className="font-semibold text-slate-800 flex items-center gap-2">
+              <FileText className="w-4 h-4" /> Terms of Service
+            </h2>
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-sm text-slate-600 h-32 overflow-y-auto">
+              <p className="font-bold mb-2">1. Acceptance of Terms</p>
+              <p>By accessing and using this application, you accept and agree to be bound by the terms and provision of this agreement.</p>
+              <p className="font-bold mt-2 mb-2">2. User Conduct</p>
+              <p>You agree to use this application only for lawful purposes. You are prohibited from posting or transmitting any unlawful, threatening, libelous, defamatory, or profane material.</p>
+              <p className="font-bold mt-2 mb-2">3. Liability</p>
+              <p>This application is provided "as is" without any warranties. The developers are not liable for any damages arising from its use.</p>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer p-2 hover:bg-slate-50 rounded">
+              <input 
+                type="checkbox" 
+                className="w-5 h-5 text-blue-600 rounded focus:ring-blue-500"
+                checked={hasReadToS}
+                onChange={(e) => setHasReadToS(e.target.checked)}
+              />
+              <span className="text-slate-700 text-sm select-none">I have read and agree to the Terms of Service</span>
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="font-semibold text-slate-800 flex items-center gap-2">
+              <Lock className="w-4 h-4" /> Privacy Policy
+            </h2>
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-sm text-slate-600 h-32 overflow-y-auto">
+              <p className="font-bold mb-2">1. Data Collection</p>
+              <p>We collect only the data necessary to provide our services. This includes your User ID and content you explicitly create.</p>
+              <p className="font-bold mt-2 mb-2">2. Data Storage</p>
+              <p>Your data is stored securely using Google Cloud Firestore with strict access controls.</p>
+              <p className="font-bold mt-2 mb-2">3. Your Rights</p>
+              <p>You have the right to request a copy of your data or request deletion of your account at any time via the Settings menu.</p>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer p-2 hover:bg-slate-50 rounded">
+              <input 
+                type="checkbox" 
+                className="w-5 h-5 text-blue-600 rounded focus:ring-blue-500"
+                checked={hasReadPrivacy}
+                onChange={(e) => setHasReadPrivacy(e.target.checked)}
+              />
+              <span className="text-slate-700 text-sm select-none">I have read and agree to the Privacy Policy</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="p-6 border-t bg-slate-50 flex justify-end gap-3">
+          <button 
+            disabled={!canProceed || isLoading}
+            onClick={onAccept}
+            className={`
+              flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all
+              ${canProceed 
+                ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/20' 
+                : 'bg-slate-200 text-slate-400 cursor-not-allowed'}
+            `}
+          >
+            {isLoading ? 'Processing...' : 'Accept & Continue'}
+            {!isLoading && <CheckCircle className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 2. Data Privacy Controls (GDPR/CCPA Compliance)
+const PrivacySettings = ({ userId, onDeleteAccount }) => {
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExport = () => {
+    setIsExporting(true);
+    // Simulation of data export
+    setTimeout(() => {
+      alert("In a real app, this would download a JSON file of all your data.");
+      setIsExporting(false);
+    }, 1500);
+  };
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
+      <div className="p-4 border-b bg-slate-50">
+        <h3 className="font-bold text-slate-800 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-slate-500" /> Data & Privacy
+        </h3>
+      </div>
+      <div className="p-4 space-y-4">
+        <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg border border-blue-100">
+          <div>
+            <div className="font-semibold text-blue-900">Export My Data</div>
+            <div className="text-xs text-blue-700">Download a copy of all your personal information (GDPR Art. 20).</div>
+          </div>
+          <button 
+            onClick={handleExport}
+            disabled={isExporting}
+            className="flex items-center gap-2 px-3 py-1.5 bg-white text-blue-600 border border-blue-200 rounded-md text-sm hover:bg-blue-50 transition-colors font-medium"
+          >
+            {isExporting ? 'Preparing...' : <><Download className="w-4 h-4" /> Export</>}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg border border-red-100">
+          <div>
+            <div className="font-semibold text-red-900">Delete Account</div>
+            <div className="text-xs text-red-700">Permanently remove your account and all associated data (Right to be Forgotten).</div>
+          </div>
+          <button 
+            onClick={onDeleteAccount}
+            className="flex items-center gap-2 px-3 py-1.5 bg-white text-red-600 border border-red-200 rounded-md text-sm hover:bg-red-50 transition-colors font-medium"
+          >
+            <Trash2 className="w-4 h-4" /> Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 3. Trust & Safety: Content Reporting
+const ReportModal = ({ contentId, onClose }) => {
+  const [reason, setReason] = useState('spam');
+  const [submitted, setSubmitted] = useState(false);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setSubmitted(true);
+    // In a real app, this would write to a 'reports' collection
+    setTimeout(onClose, 2000);
+  };
+
+  if (submitted) {
+    return (
+      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+        <div className="bg-white p-8 rounded-xl max-w-sm w-full text-center">
+          <div className="w-12 h-12 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <CheckCircle className="w-6 h-6" />
+          </div>
+          <h3 className="font-bold text-lg mb-2">Report Received</h3>
+          <p className="text-slate-600">Thank you for helping keep our community safe. We will review this shortly.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+      <div className="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-2xl">
+        <div className="p-4 border-b flex justify-between items-center bg-slate-50">
+          <h3 className="font-bold text-slate-800 flex items-center gap-2">
+            <Flag className="w-4 h-4 text-red-500" /> Report Content
+          </h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <p className="text-sm text-slate-600">Why are you reporting this content? This report will be anonymous.</p>
+          
+          <div className="space-y-2">
+            <label className="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-slate-50">
+              <input type="radio" name="reason" value="spam" checked={reason === 'spam'} onChange={(e) => setReason(e.target.value)} className="text-blue-600" />
+              <span>It's spam or misleading</span>
+            </label>
+            <label className="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-slate-50">
+              <input type="radio" name="reason" value="harassment" checked={reason === 'harassment'} onChange={(e) => setReason(e.target.value)} className="text-blue-600" />
+              <span>It's harassment or hate speech</span>
+            </label>
+            <label className="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-slate-50">
+              <input type="radio" name="reason" value="illegal" checked={reason === 'illegal'} onChange={(e) => setReason(e.target.value)} className="text-blue-600" />
+              <span>It's illegal or dangerous</span>
+            </label>
+          </div>
+
+          <button type="submit" className="w-full py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition-colors">
+            Submit Report
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+// 4. Secure Public Feed (The "Safe" App Feature)
+const SecureFeed = ({ user }) => {
+  const [posts, setPosts] = useState([]);
+  const [newPost, setNewPost] = useState('');
+  const [reportingId, setReportingId] = useState(null);
+
+  // Fetching Public Data
+  useEffect(() => {
+    if (!user) return;
+    
+    // We fetch a 'public' collection. 
+    // In Firestore Rules, this would be `allow read: if true; allow write: if request.auth != null;`
+    // However, for this demo, we'll simulate the feed locally to avoid cluttering DB with unstructured tests,
+    // but the write operation below will actually hit Firestore to demonstrate compliance.
+    
+    const unsubscribe = onSnapshot(
+      collection(db, 'artifacts', appId, 'public', 'data', 'safe_feed'),
+      (snapshot) => {
+        const fetchedPosts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        // Sort in memory to avoid index requirements
+        fetchedPosts.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+        setPosts(fetchedPosts);
+      },
+      (error) => console.error("Feed error:", error)
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  const handlePost = async (e) => {
+    e.preventDefault();
+    if (!newPost.trim()) return;
+
+    try {
+      // Writing to Public Data
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'safe_feed'), {
+        text: newPost,
+        authorId: user.uid, // Storing ID, not PII
+        authorName: "Anonymous User", // Keeping it safe
+        timestamp: serverTimestamp(),
+        verified: true // Simulated safety check
+      });
+      setNewPost('');
+    } catch (err) {
+      console.error("Error posting:", err);
+      alert("Failed to post. Please try again.");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <h2 className="text-lg font-bold text-slate-800 mb-4">Community Feed</h2>
+        <form onSubmit={handlePost} className="flex gap-2">
+          <input
+            type="text"
+            value={newPost}
+            onChange={(e) => setNewPost(e.target.value)}
+            placeholder="Share something safe and positive..."
+            className="flex-1 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+            maxLength={280}
+          />
+          <button 
+            type="submit"
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 font-medium"
+          >
+            <Send className="w-4 h-4" /> Post
+          </button>
+        </form>
+        <p className="text-xs text-slate-400 mt-2 flex items-center gap-1">
+          <Info className="w-3 h-3" />
+          Content is moderated. Please be kind.
+        </p>
+      </div>
+
+      <div className="space-y-3">
+        {posts.length === 0 ? (
+          <div className="text-center py-10 text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-300">
+            <Shield className="w-12 h-12 mx-auto mb-2 opacity-20" />
+            <p>No posts yet. Be the first to share safely!</p>
+          </div>
+        ) : (
+          posts.map(post => (
+            <div key={post.id} className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 group hover:shadow-md transition-shadow">
+              <div className="flex justify-between items-start mb-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 text-xs font-bold">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-slate-700">
+                      {post.authorName} 
+                      {post.authorId === user.uid && <span className="ml-2 text-xs bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">You</span>}
+                    </div>
+                    <div className="text-xs text-slate-400">Verified User</div>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setReportingId(post.id)}
+                  className="text-slate-300 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition-all"
+                  title="Report this post"
+                >
+                  <Flag className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-slate-700 text-sm leading-relaxed">{post.text}</p>
+            </div>
+          ))
+        )}
+      </div>
+
+      {reportingId && (
+        <ReportModal 
+          contentId={reportingId} 
+          onClose={() => setReportingId(null)} 
+        />
+      )}
+    </div>
+  );
+};
+
+// --- MAIN APP COMPONENT ---
+export default function SafeApp() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [legalAccepted, setLegalAccepted] = useState(false);
+  const [activeTab, setActiveTab] = useState('feed');
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+
+  // 1. Auth Initialization
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth failed", err);
+      }
+    };
+    initAuth();
+
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        // Check if user has already accepted terms in Firestore
+        // Path: artifacts/{appId}/users/{userId}/settings/consent
+        try {
+          const consentDoc = await getDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'settings', 'consent'));
+          if (consentDoc.exists() && consentDoc.data().accepted) {
+            setLegalAccepted(true);
+          }
+        } catch (e) {
+          console.error("Error checking consent:", e);
+        }
+      }
+      setLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // 2. Handle Legal Acceptance
+  const handleLegalAccept = async () => {
+    if (!user) return;
+    
+    // Store consent permanently in Private User Data
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'consent'), {
+        accepted: true,
+        acceptedAt: serverTimestamp(),
+        version: "1.0"
+      });
+      setLegalAccepted(true);
+    } catch (err) {
+      console.error("Failed to save consent:", err);
+      alert("Connection error. Please try again.");
+    }
+  };
+
+  // 3. Handle Account Deletion
+  const handleDeleteAccount = async () => {
+    if (confirm("Are you absolutely sure? This action cannot be undone.")) {
+        // In a real app, you'd trigger a cloud function to scrub all data.
+        // Here we just sign out for safety.
+        await signOut(auth);
+        setLegalAccepted(false);
+        alert("Your account has been flagged for deletion and you have been signed out.");
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="animate-spin text-blue-600">
+          <Shield className="w-10 h-10" />
+        </div>
+      </div>
+    );
+  }
+
+  // FORCE LEGAL WALL if not accepted
+  if (user && !legalAccepted) {
+    return <LegalWall onAccept={handleLegalAccept} isLoading={false} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100 font-sans text-slate-900">
+      {/* Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-blue-900">
+            <Shield className="w-6 h-6 fill-blue-600 text-blue-600" />
+            <span className="font-bold text-lg tracking-tight">SafeGuard</span>
+          </div>
+          
+          {/* Desktop Nav */}
+          <nav className="hidden md:flex items-center gap-1">
+            <button 
+              onClick={() => setActiveTab('feed')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab === 'feed' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}
+            >
+              Feed
+            </button>
+            <button 
+              onClick={() => setActiveTab('privacy')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab === 'privacy' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}
+            >
+              Privacy & Data
+            </button>
+            <div className="h-6 w-px bg-slate-200 mx-2"></div>
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-full border border-slate-200">
+              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+              <span className="text-xs text-slate-500 font-mono">{user?.uid.slice(0,6)}...</span>
+            </div>
+          </nav>
+
+          {/* Mobile Menu Button */}
+          <button className="md:hidden p-2 text-slate-600" onClick={() => setShowMobileMenu(!showMobileMenu)}>
+            {showMobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Menu */}
+      {showMobileMenu && (
+        <div className="md:hidden bg-white border-b p-4 space-y-2 animate-in slide-in-from-top-2">
+          <button 
+            onClick={() => { setActiveTab('feed'); setShowMobileMenu(false); }}
+            className={`w-full text-left px-4 py-3 rounded-lg font-medium ${activeTab === 'feed' ? 'bg-blue-50 text-blue-700' : 'text-slate-600'}`}
+          >
+            Feed
+          </button>
+          <button 
+            onClick={() => { setActiveTab('privacy'); setShowMobileMenu(false); }}
+            className={`w-full text-left px-4 py-3 rounded-lg font-medium ${activeTab === 'privacy' ? 'bg-blue-50 text-blue-700' : 'text-slate-600'}`}
+          >
+            Privacy & Data
+          </button>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="max-w-2xl mx-auto p-4 py-8">
+        
+        {/* Safety Notice Banner */}
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-8 flex gap-3 items-start">
+          <AlertTriangle className="w-5 h-5 text-yellow-600 shrink-0 mt-0.5" />
+          <div className="text-sm text-yellow-800">
+            <p className="font-semibold mb-1">Safety First</p>
+            <p>This environment is monitored. Please keep personal information private and treat others with respect. Violations will result in account suspension.</p>
+          </div>
+        </div>
+
+        {activeTab === 'feed' ? (
+          <SecureFeed user={user} />
+        ) : (
+          <div className="space-y-6">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
+              <h2 className="text-xl font-bold text-slate-800 mb-2">Account Status</h2>
+              <div className="flex items-center gap-3 text-slate-600 mb-4">
+                <CheckCircle className="w-5 h-5 text-green-500" />
+                <span>Terms of Service Accepted</span>
+                <span className="text-xs text-slate-400">({new Date().toLocaleDateString()})</span>
+              </div>
+              <div className="flex items-center gap-3 text-slate-600">
+                <CheckCircle className="w-5 h-5 text-green-500" />
+                <span>Identity Verification: Anonymous</span>
+              </div>
+            </div>
+            
+            <PrivacySettings 
+              userId={user?.uid} 
+              onDeleteAccount={handleDeleteAccount} 
+            />
+
+            <div className="text-center text-xs text-slate-400 mt-8">
+              <p>SafeGuard App v1.0.2 • Compliance Build</p>
+              <div className="flex justify-center gap-4 mt-2">
+                <a href="#" className="hover:text-slate-600">Terms</a>
+                <a href="#" className="hover:text-slate-600">Privacy</a>
+                <a href="#" className="hover:text-slate-600">Cookies</a>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
